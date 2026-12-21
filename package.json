@@ -1,0 +1,110 @@
+{
+  "name": "@webship.co/workspace-adminjs",
+  "version": "1.0.0",
+  "description": "AdminJS for Webship Workspace: the builder (`cmd-adminjs-project.sh`, an admin panel app in a generic project served in production mode, and with --install the test app of the step pack: an Express app with AdminJS 7, Books, Authors and Categories, the Publish and Unpublish actions of a book, a dashboard and the sign-in of the authenticated router) and the CLI tool that runs npm, a restart and the accounts in its container in every sites folder, the default accounts, the AdminJS step pack wired into the testing setup, and its AI items in their folders: two agents, a skill, a command and two prompts.",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "license": "ISC",
+  "funding": {
+    "type": "individual",
+    "url": "https://webship.co/sponsor"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/webship/workspace-adminjs.git"
+  },
+  "files": [
+    "dist/src",
+    "ai",
+    "commands",
+    "features",
+    "scripts",
+    "testing",
+    "README.md",
+    "i18n"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepare": "npm run build",
+    "test": "npm run build && node --test dist/tests/*.test.js",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "i18n": "node ${WORKSPACE_APP:-node_modules/@webship.co/workspace/core/workspace-app}/i18n-extract.mts --dir ."
+  },
+  "workspacePlugin": {
+    "name": "adminjs",
+    "label": "AdminJS",
+    "summary": "A builder for AdminJS admin panel apps (the test app of its step pack and the default accounts), and the tools of its container",
+    "needs": [
+      [
+        "dev",
+        "test",
+        "sandboxes",
+        "demos"
+      ],
+      "ai-agents",
+      "ai-skills",
+      "ai-commands",
+      "ai-prompts"
+    ],
+    "commands": {
+      "types": [
+        "sites"
+      ],
+      "workspaces": [
+        "dev",
+        "test",
+        "sandboxes",
+        "demos"
+      ],
+      "files": [
+        "commands/cmd-adminjs-project.sh",
+        "commands/cmd-tools-adminjs-cli.sh"
+      ]
+    },
+    "scripts": {
+      "functions": [
+        "scripts/functions/fun-adminjs.sh"
+      ],
+      "args": [
+        "scripts/args/arg-adminjs.sh",
+        "scripts/args/arg-adminjs-cli.sh"
+      ],
+      "machine": [
+        "testing/site.feature"
+      ]
+    },
+    "ai": {
+      "agents": [
+        "ai/agents/adminjs-site-builder.md",
+        "ai/agents/adminjs-tester.md"
+      ],
+      "skills": [
+        "ai/skills/adminjs-scenarios"
+      ],
+      "commands": [
+        "ai/commands/adminjs-test.md"
+      ],
+      "prompts": [
+        "ai/prompts/adminjs-build-and-test.md",
+        "ai/prompts/adminjs-scenarios-for-an-area.md"
+      ]
+    },
+    "features": [
+      "features/adminjs.feature"
+    ],
+    "translations": {
+      "ar": "i18n/ar.json"
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@webship.co/workspace-plugin-api": "^1.0.16",
+    "typescript": "^5.9.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
