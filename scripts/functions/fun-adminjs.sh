@@ -101,8 +101,9 @@ YAMLEOF
   cat > "${project_path}/.ddev/adminjs-serve.sh" <<'SHEOF'
 #!/usr/bin/env bash
 # Serves the app on port 3000 in production mode, with its data in data/. It waits for the app and
-# its packages rather than fail. Written by the AdminJS builder of the workspace.
-cd /var/www/html && [ -f server.mjs ] && [ -d node_modules/adminjs ] || { sleep 5; exit 1; }
+# all its packages (npm ci writes node_modules/.package-lock.json last) rather than fail. Written by
+# the AdminJS builder of the workspace.
+cd /var/www/html && [ -f server.mjs ] && [ -f node_modules/.package-lock.json ] || { sleep 5; exit 1; }
 export NODE_ENV=production PORT=3000 DATA=/var/www/html/data
 exec node server.mjs
 SHEOF
