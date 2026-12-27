@@ -100,10 +100,10 @@ services:
 YAMLEOF
   cat > "${project_path}/.ddev/adminjs-serve.sh" <<'SHEOF'
 #!/usr/bin/env bash
-# Serves the app on port 3000 in production mode, with its data in data/. It waits for the app and
-# all its packages (npm ci writes node_modules/.package-lock.json last) rather than fail. Written by
-# the AdminJS builder of the workspace.
-cd /var/www/html && [ -f server.mjs ] && [ -f node_modules/.package-lock.json ] || { sleep 5; exit 1; }
+# Serves the app on port 3000 in production mode, with its data in data/. Before the app and all its
+# packages are there (npm ci writes node_modules/.package-lock.json last) it stops at once: the
+# builder starts it again when they are. Written by the AdminJS builder of the workspace.
+cd /var/www/html && [ -f server.mjs ] && [ -f node_modules/.package-lock.json ] || exit 1
 export NODE_ENV=production PORT=3000 DATA=/var/www/html/data
 exec node server.mjs
 SHEOF
@@ -126,16 +126,15 @@ function adminjs_restart() {
   ddev exec "supervisorctl restart webextradaemons:admin >/dev/null 2>&1; true" < /dev/null ;
 }
 
-# Wait until the app answers on its own port.
+# Wait until the app answers on its own port: curl asks again every two seconds until it answers,
+# for up to plugin_adminjs_wait seconds (core/config/plugin.adminjs.settings.yml, 180 by default).
 function adminjs_wait() {
-  local attempt ;
-  for attempt in $(seq 1 90) ; do
-    if ddev exec "curl -fsS -o /dev/null http://127.0.0.1:${ADMINJS_PORT}/health" < /dev/null > /dev/null 2>&1 ; then
-      return 0 ;
-    fi
-    sleep 2 ;
-  done
-  echo "The app did not answer; the last lines of the web container:" ;
+  local limit="${plugin_adminjs_wait:-180}" ;
+  [[ "${limit}" =~ ^[1-9][0-9]*$ ]] || limit=180 ;
+  if ddev exec "curl -fsS -o /dev/null --retry ${limit} --retry-delay 2 --retry-all-errors --retry-max-time ${limit} --max-time 10 http://127.0.0.1:${ADMINJS_PORT}/health" < /dev/null > /dev/null 2>&1 ; then
+    return 0 ;
+  fi
+  echo "The app did not answer within ${limit} s; the last lines of the web container:" ;
   ddev logs -s web --tail 40 < /dev/null 2>&1 | tail -40 ;
   return 1 ;
 }
@@ -184,16 +183,16 @@ function adminjs_build() {
 
   cd ${WORKSPACE_ROOT}/${doc_name} || exit 1 ;
 
-  drop_database ;
+  adminjs_ddev_locked drop_database ;
   rm -rf "${PROJECT_NAME}" ;
   mkdir -p "${PROJECT_NAME}" ;
   cd "${project_path}" || exit 1 ;
 
   # A generic web server with no database container: the app's own server answers.
-  ddev config --project-type=generic --webserver-type=generic --docroot="" --project-name=${PROJECT_NAME} \
+  adminjs_ddev_locked ddev config --project-type=generic --webserver-type=generic --docroot="" --project-name=${PROJECT_NAME} \
     --omit-containers=db --nodejs-version=$(ddev_nodejs_version) < /dev/null || exit 1 ;
   adminjs_write_ddev_config "${project_path}" || exit 1 ;
-  ddev_up start -y || exit 1 ;
+  adminjs_ddev_locked ddev_up start -y || exit 1 ;
 
   if [ "${INSTALL}" == 'yes' ] ; then
     adminjs_add_test_app "${project_path}" || exit 1 ;
@@ -208,7 +207,8 @@ function adminjs_build() {
     echo "Go to https://${PROJECT_NAME}.ddev.site/admin" ;
   else
     echo "${doc_name} ${PROJECT_NAME} has been built: the container of an AdminJS app (Node.js $(ddev_nodejs_version)), with no app yet." ;
-    echo "Put an Express app with AdminJS at the project's root (server.mjs on port ${ADMINJS_PORT}), or build again with --install for the test app." ;
+    echo "Put an Express app with AdminJS at the project's root (server.mjs on port ${ADMINJS_PORT}) and serve it with: bash cmd-tools-adminjs-cli.sh ${PROJECT_NAME} --restart" ;
+    echo "Or build again with --install for the test app." ;
   fi
 
   if [ "${LAUNCH}" == 'yes' ] ; then
@@ -290,7 +290,7 @@ function adminjs_cli_tool() {
   adminjs_enter_project || exit 1 ;
 
   if ! ddev describe -j 2>/dev/null | grep -q '"status":"running"' ; then
-    ddev start -y < /dev/null || exit 1 ;
+    adminjs_ddev_locked ddev start -y < /dev/null || exit 1 ;
   fi
 
   if [ ! "${NPM}" == '_none_' ] ; then
@@ -445,4 +445,30 @@ PYEOF
   else
     echo "  the app was built without --install: it has no test app, and the step pack's scenarios need it" ;
   fi
+}
+
+# One ddev config, start, restart or delete at a time on this machine: each one can recreate DDEV's shared router,
+# and two at once can leave it removed, taking every *.ddev.site address down. The lock is the one the dashboard and
+# the core's ddev wrapper hold (WORKSPACE_DDEV_LOCK names another file); a caller that holds it already says so with
+# DDEV_ROUTER_LOCK_HELD, and then it is not taken again. The wait for it is plugin_adminjs_lock_wait seconds
+# (core/config/plugin.adminjs.settings.yml, 1800 by default). With no flock on the machine the command runs as before.
+function adminjs_ddev_locked() {
+  local lock="${WORKSPACE_DDEV_LOCK:-${WORKSPACE_ROOT}/.ddev-router.lock}" wait="${plugin_adminjs_lock_wait:-1800}" fd rc ;
+  [[ "${wait}" =~ ^[0-9]+$ ]] || wait=1800 ;
+  if [ -n "${DDEV_ROUTER_LOCK_HELD:-}" ] || ! command -v flock > /dev/null 2>&1 || ! { exec {fd}>> "${lock}" ; } 2> /dev/null ; then
+    "$@" ;
+    return $? ;
+  fi
+  if ! flock -x -n "${fd}" ; then
+    echo "Waiting for another ddev config or start on this machine to finish (${lock})." ;
+    if ! flock -x -w "${wait}" "${fd}" ; then
+      exec {fd}>&- ;
+      echo "The ddev lock ${lock} was not free after ${wait} s." ;
+      return 1 ;
+    fi
+  fi
+  ( exec {fd}>&- ; export DDEV_ROUTER_LOCK_HELD=1 ; "$@" ) ;
+  rc=$? ;
+  exec {fd}>&- ;
+  return ${rc} ;
 }

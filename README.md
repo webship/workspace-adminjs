@@ -144,6 +144,12 @@ bash cmd-adminjs-project.sh adminjsbare                           # the containe
 The admin answers at `https://adminjssite.ddev.site/admin`. A project of the same name is deleted first. A build takes
 about two minutes (most of it npm).
 
+`ddev config`, `ddev start` and `ddev restart` run one at a time on the machine: the builder and its tool hold the
+lock the dashboard and the core's ddev wrapper hold (`.ddev-router.lock` in the workspace folder; `WORKSPACE_DDEV_LOCK`
+names another file), so two builds never recreate DDEV's router at once. The builder waits for the app by asking it
+again, not by sleeping. Two optional keys in `core/config/plugin.adminjs.settings.yml` set how long: `wait` (the
+seconds it waits for the app to answer, 180 by default) and `lock_wait` (the seconds it waits for the lock, 1800).
+
 ### Work on an app
 
 ```bash
